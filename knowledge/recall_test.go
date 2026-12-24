@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kdeps/kartographer/text"
@@ -119,5 +120,41 @@ func TestNeighbours_ExpandsTagsAndSkipsSelf(t *testing.T) {
 	}
 	if got := (*Index)(nil).Neighbours("x"); got != nil {
 		t.Errorf("nil index should list nothing")
+	}
+}
+
+func TestRecallMatchesTheTextOfANote(t *testing.T) {
+	docs := []Doc{
+		{Path: "Billing.md", Title: "Billing", Text: "The refund window is 45 days. Refunds go to the card."},
+		{Path: "Refund.md", Title: "Refund window", Text: "See billing."},
+		{Path: "Other.md", Title: "Other", Text: "A window seat."},
+		{Path: "More.md", Title: "More"},
+	}
+	b := NewBuilder()
+	r := NewResolver(docs)
+	for _, d := range docs {
+		b.AddDoc(d, r)
+	}
+	tune := testTuning
+	recall := func(q string) string {
+		var got []string
+		for _, h := range NewIndex(b.Graph(), Options{Words: testWords, Tuning: tune}).Recall(q, 0, 0).Hits {
+			got = append(got, h.Note)
+		}
+		return strings.Join(got, " ")
+	}
+	if got := recall("card days"); got != "" {
+		t.Errorf("no text weight must leave the text out, got %q", got)
+	}
+	tune.TextMatchWeight, tune.TextMinWords = 0.5, 2
+	for q, want := range map[string]string{
+		"card days":                 "Billing.md",           // only in the text
+		"refund window":             "Refund.md Billing.md", // the title wins over the text
+		"seat":                      "Other.md",             // a one-word query needs its one word
+		"is there a seat for bikes": "",                     // one common word of a longer query is no match
+	} {
+		if got := recall(q); got != want {
+			t.Errorf("%q: got %q, want %q", q, got, want)
+		}
 	}
 }

@@ -2,11 +2,14 @@ package notes
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 )
+
+var errNoFrontmatterEnd = errors.New(`the front matter has no closing "---" line`)
 
 // FrontmatterKeys names the front matter keys a parse reads tags and links from.
 // The caller owns the names.
@@ -29,12 +32,13 @@ type Markdown struct {
 	MetaLine  map[string]int
 	MDLine    map[string]int
 	TagLine   map[string]int
+	MetaErr   error // why the front matter is not readable; Meta is empty then
 }
 
 // ParseMarkdown parses a note's front matter, body, tags and links.
 func ParseMarkdown(data []byte, k FrontmatterKeys) Markdown {
-	meta, body := SplitFrontmatter(data)
-	m := Markdown{Meta: meta, Body: body, Tags: MetaList(meta, k.Tags)}
+	meta, body, err := ReadFrontmatter(data)
+	m := Markdown{Meta: meta, Body: body, MetaErr: err, Tags: MetaList(meta, k.Tags)}
 	for _, l := range MetaList(meta, k.Links) {
 		if t := WikiLinkTargets(l); len(t) > 0 {
 			m.MetaLinks = append(m.MetaLinks, t...)
@@ -142,9 +146,16 @@ func StripCode(body string) string {
 // SplitFrontmatter separates a leading "---" YAML block from the body. A note
 // without one, or with invalid YAML, has empty metadata.
 func SplitFrontmatter(data []byte) (map[string]any, string) {
+	meta, body, _ := ReadFrontmatter(data)
+	return meta, body
+}
+
+// ReadFrontmatter is SplitFrontmatter with the reason the block is not
+// readable: it has no closing "---", or it is not a YAML mapping.
+func ReadFrontmatter(data []byte) (map[string]any, string, error) {
 	text := string(bytes.TrimPrefix(data, []byte("\ufeff")))
 	if !strings.HasPrefix(text, frontDelim+"\n") && !strings.HasPrefix(text, frontDelim+"\r\n") {
-		return map[string]any{}, text
+		return map[string]any{}, text, nil
 	}
 	rest := text[strings.Index(text, "\n")+1:]
 	end := -1
@@ -155,16 +166,19 @@ func SplitFrontmatter(data []byte) (map[string]any, string) {
 		}
 	}
 	if end < 0 {
-		return map[string]any{}, text
+		return map[string]any{}, text, errNoFrontmatterEnd
 	}
 	lines := strings.SplitAfter(rest, "\n")
 	head := strings.Join(lines[:end], "")
 	body := strings.Join(lines[end+1:], "")
 	meta := map[string]any{}
-	if err := yaml.Unmarshal([]byte(head), &meta); err != nil || meta == nil {
-		return map[string]any{}, body
+	if err := yaml.Unmarshal([]byte(head), &meta); err != nil {
+		return map[string]any{}, body, err
 	}
-	return meta, body
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	return meta, body, nil
 }
 
 // MetaString is a front matter value as text: a date without a time as

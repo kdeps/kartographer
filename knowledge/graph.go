@@ -26,6 +26,7 @@ type Node struct {
 	Summary   string   `json:"summary,omitempty"`
 	Tags      []string `json:"tags,omitempty"`
 	Aliases   []string `json:"aliases,omitempty"`
+	Words     []string `json:"words,omitempty"` // the distinct words of the note's text
 	Community int      `json:"community"`
 }
 

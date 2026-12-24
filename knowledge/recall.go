@@ -26,6 +26,12 @@ type Tuning struct {
 	FullLabelBoost  float64 // multiplier when the whole label appears in the query
 	TagEdgeWeight   float64 // weight of a tag edge, against 1 for a link
 	AmbiguousWeight float64 // weight of an ambiguous edge, times its confidence
+	// TextMatchWeight is the weight of a query word found only in a note's
+	// text, against 1 for its summary and tags. 0 leaves the text out.
+	TextMatchWeight float64
+	// TextMinWords is how many words of a query a note must hold before a word
+	// of its text counts. A shorter query needs all its words.
+	TextMinWords int
 }
 
 // Options configure an Index.
@@ -72,6 +78,7 @@ type Index struct {
 	opt   Options
 	terms map[string][]string // node id -> its tokens
 	label map[string]map[string]bool
+	text  map[string]map[string]bool // node id -> the words only its text holds
 	idf   map[string]float64
 	adj   map[string][]*Edge
 	byID  map[string]*Node
@@ -81,7 +88,8 @@ type Index struct {
 func NewIndex(g *Graph, o Options) *Index {
 	ix := &Index{
 		g: g, opt: o, terms: map[string][]string{}, label: map[string]map[string]bool{},
-		idf: map[string]float64{}, adj: map[string][]*Edge{}, byID: map[string]*Node{},
+		text: map[string]map[string]bool{},
+		idf:  map[string]float64{}, adj: map[string][]*Edge{}, byID: map[string]*Node{},
 	}
 	df := map[string]int{}
 	for _, n := range g.Nodes {
@@ -90,7 +98,20 @@ func NewIndex(g *Graph, o Options) *Index {
 		ix.label[n.ID] = text.Set(labelWords)
 		toks := append(append(labelWords, ix.words(n.Summary)...), ix.words(strings.Join(n.Tags, " "))...)
 		ix.terms[n.ID] = toks
-		for t := range text.Set(toks) {
+		seen := text.Set(toks)
+		if o.Tuning.TextMatchWeight > 0 && len(n.Words) > 0 {
+			body := map[string]bool{}
+			for _, t := range ix.words(strings.Join(n.Words, " ")) {
+				if !seen[t] {
+					body[t] = true
+				}
+			}
+			ix.text[n.ID] = body
+			for t := range body {
+				df[t]++
+			}
+		}
+		for t := range seen {
 			df[t]++
 		}
 	}
@@ -259,17 +280,30 @@ func (ix *Index) seeds(query string) []scored {
 
 // score weighs a node's words that the query shares (rarer words count more,
 // label words are boosted) and boosts it again when the whole label appears.
+// Words that only the note's text holds count by TextMatchWeight, once the
+// note holds TextMinWords of the query's words.
 func (ix *Index) score(id string, toks []string, q map[string]bool, lowerQuery string) float64 {
-	var s float64
+	var s, body float64
+	matched := 0
+	for t := range ix.text[id] {
+		if q[t] {
+			matched++
+			body += ix.idf[t] * ix.opt.Tuning.TextMatchWeight
+		}
+	}
 	for t := range text.Set(toks) {
 		if !q[t] {
 			continue
 		}
+		matched++
 		w := ix.idf[t]
 		if ix.label[id][t] {
 			w *= ix.opt.Tuning.LabelMatchBoost
 		}
 		s += w
+	}
+	if body > 0 && matched >= min(ix.opt.Tuning.TextMinWords, len(q)) {
+		s += body
 	}
 	label := strings.ToLower(strings.TrimPrefix(ix.byID[id].Label, "#"))
 	// A label no longer than the shortest matchable word is too common to prove a match.

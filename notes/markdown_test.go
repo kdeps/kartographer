@@ -66,3 +66,22 @@ func TestMetaStringAndList(t *testing.T) {
 		t.Error("a number is no list")
 	}
 }
+
+func TestReadFrontmatterSaysWhyItIsNotReadable(t *testing.T) {
+	for in, bad := range map[string]bool{
+		"no front matter":                        false,
+		"---\na: 1\n---\nbody":                   false,
+		"---\n---\nbody":                         false,
+		"---\nsummary: Bill: monthly\n---\nbody": true,
+		"---\na: 1\nno end":                      true,
+		"---\njust text\n---\nbody":              true,
+	} {
+		meta, _, err := ReadFrontmatter([]byte(in))
+		if (err != nil) != bad || meta == nil {
+			t.Errorf("%q: meta %v, err %v", in, meta, err)
+		}
+		if got := ParseMarkdown([]byte(in), FrontmatterKeys{}).MetaErr; (got != nil) != bad {
+			t.Errorf("%q: MetaErr %v", in, got)
+		}
+	}
+}
