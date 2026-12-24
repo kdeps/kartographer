@@ -2,8 +2,12 @@ package knowledge
 
 import (
 	"fmt"
+	"math"
 	"path"
+	"slices"
 	"strings"
+
+	"github.com/kdeps/kartographer/text"
 )
 
 // Relations between notes, and the kinds of the nodes a document adds.
@@ -39,6 +43,7 @@ type Doc struct {
 	Title     string
 	Kind      string // KindNote when empty
 	Summary   string
+	Text      string // the body, when recall also matches a note by its text
 	Tags      []string
 	Aliases   []string
 	Links     []string // wiki link targets in the body
@@ -59,7 +64,7 @@ func (b *Builder) AddDoc(d Doc, r *Resolver) (missing []string) {
 		kind = KindNote
 	}
 	id := NoteID(d.Path)
-	b.Add(&Node{ID: id, Label: d.Title, Kind: kind, Note: d.Path, Summary: d.Summary, Tags: d.Tags, Aliases: d.Aliases})
+	b.Add(&Node{ID: id, Label: d.Title, Kind: kind, Note: d.Path, Summary: d.Summary, Tags: d.Tags, Aliases: d.Aliases, Words: textWords(d.Text)})
 	missing = append(missing, b.linkWiki(id, d.Path, d.Links, d.LinkLine, RelReferences, r)...)
 	missing = append(missing, b.linkWiki(id, d.Path, d.MetaLinks, d.MetaLine, RelRelatesTo, r)...)
 	for _, t := range d.MDLinks {
@@ -72,6 +77,17 @@ func (b *Builder) AddDoc(d Doc, r *Resolver) (missing []string) {
 		b.Link(id, tag.ID, RelTagged, d.Path, LineRef(d.TagLine[t]))
 	}
 	return missing
+}
+
+// textWords is the distinct words of a note's text, sorted. They keep their
+// form: an Index applies its own word options, so new options need no rebuild.
+func textWords(s string) []string {
+	if s == "" {
+		return nil
+	}
+	words := text.Words(s, text.Options{MinStemLength: math.MaxInt32})
+	slices.Sort(words)
+	return slices.Compact(words)
 }
 
 func (b *Builder) linkWiki(id, from string, targets []string, lines map[string]int, rel string, r *Resolver) (missing []string) {
