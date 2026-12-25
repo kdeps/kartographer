@@ -29,3 +29,23 @@ func TestTokenizer(t *testing.T) {
 		t.Errorf("positions count kept terms: %v", toks)
 	}
 }
+
+func TestTokenizerMatchesWordForms(t *testing.T) {
+	tk := NewTokenizer(testWords)
+	for _, pair := range [][2]string{
+		{"notes", "note"}, {"boxes", "box"}, {"matches", "match"}, {"processes", "process"},
+		{"congés", "conge"}, {"Öffnungszeiten", "offnungszeiten"}, {"ВОЗВРАТ", "возврат"},
+	} {
+		a, b := tk.TokenizeToStrings(pair[0]), tk.TokenizeToStrings(pair[1])
+		if len(a) != 1 || !reflect.DeepEqual(a, b) {
+			t.Errorf("%s = %v and %s = %v must be one term", pair[0], a, pair[1], b)
+		}
+	}
+}
+
+func TestTokenizerStopwordsWithAccents(t *testing.T) {
+	tk := NewTokenizer(TokenizerOptions{MinWordLength: 1, Stopwords: []string{"été"}})
+	if got := tk.TokenizeToStrings("ÉTÉ ete"); len(got) != 0 {
+		t.Errorf("tokens = %v, want none", got)
+	}
+}
