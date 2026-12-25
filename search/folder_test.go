@@ -125,3 +125,32 @@ func TestIndexFolder_ProgressWhileReadingAndSkipping(t *testing.T) {
 	require.NoError(t, err)
 	assert.Positive(t, calls, "progress is reported; -race checks it is not raced")
 }
+
+func TestIndexFolder_ReadsAgainWhenTheWordRulesChange(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "ja.md"), "返品は無料です")
+	idx, err := NewInvertedIndex(filepath.Join(t.TempDir(), "i.db"))
+	require.NoError(t, err)
+	defer idx.Close()
+	o := folderOptions()
+	info, err := os.Stat(filepath.Join(root, "ja.md"))
+	require.NoError(t, err)
+	// An index of an older version: the file is known, with terms no query makes.
+	idx.AddDocument(&Document{ID: DocID(filepath.Join(root, "ja.md")), Path: filepath.Join(root, "ja.md"),
+		ModTime: info.ModTime().Unix()}, []string{"old"}, []int{0})
+
+	n, err := IndexFolder(idx, root, o)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n, "the unchanged file is read again")
+	assert.Len(t, idx.Search(o.Tokenizer.TokenizeToStrings("返品")), 1)
+	assert.Empty(t, idx.Search([]string{"old"}))
+
+	n, err = IndexFolder(idx, root, o)
+	require.NoError(t, err)
+	assert.Zero(t, n, "the same rules keep the index")
+}
+
+func TestFuzzySearchCountsCharacters(t *testing.T) {
+	assert.Equal(t, 1, levenshteinDistance("возврат", "возврот", 2))
+	assert.Equal(t, 1, levenshteinDistance("нет", "не", 1))
+}

@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/kdeps/kartographer/store"
+	"github.com/kdeps/kartographer/text"
 )
 
 // Note is one saved statement.
@@ -76,10 +76,10 @@ func (s *Store) Search(query string, k int) ([]Note, error) {
 	}
 	var hits []scored
 	for _, n := range all {
-		text := strings.ToLower(n.Text)
+		body := text.Fold(n.Text)
 		score := 0
 		for _, w := range words {
-			if strings.Contains(text, w) {
+			if strings.Contains(body, w) {
 				score++
 			}
 		}
@@ -127,13 +127,10 @@ func (s *Store) save(all []Note) error {
 }
 
 func words(q string) []string {
-	fields := strings.FieldsFunc(strings.ToLower(q), func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
-	})
 	var out []string
-	for _, f := range fields {
-		if len(f) > 1 {
-			out = append(out, f)
+	for _, t := range text.Terms(q, func(r rune) bool { return r == '_' }) {
+		if t.Dense || len(t.Text) > 1 {
+			out = append(out, t.Text)
 		}
 	}
 	return out

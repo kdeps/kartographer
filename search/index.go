@@ -18,6 +18,7 @@ var (
 	bucketTerms = []byte("terms")
 	bucketDocs  = []byte("docs")
 	keyDocCount = []byte("docCount")
+	keyRules    = []byte("rules")
 )
 
 // Document represents an indexed document.
@@ -74,6 +75,38 @@ func OpenReadOnly(dbPath string, timeout time.Duration) (*InvertedIndex, error) 
 		return nil, err
 	}
 	return &InvertedIndex{db: db, dbPath: dbPath}, nil
+}
+
+// UseRules prepares the index for terms split by rules, a Tokenizer's Rules.
+// An index that holds terms of other rules is emptied, because a query would
+// not match them; its files are then read again as new ones. It reports
+// whether it removed documents.
+func (idx *InvertedIndex) UseRules(rules string) (emptied bool, err error) {
+	if idx.hasRules(rules) {
+		return false, nil
+	}
+	err = idx.db.Update(func(tx *bolt.Tx) error {
+		emptied = readDocCount(tx.Bucket(bucketMeta)) > 0
+		for _, b := range [][]byte{bucketMeta, bucketTerms, bucketDocs} {
+			if err := tx.DeleteBucket(b); err != nil {
+				return err
+			}
+			if _, err := tx.CreateBucket(b); err != nil {
+				return err
+			}
+		}
+		return tx.Bucket(bucketMeta).Put(keyRules, []byte(rules))
+	})
+	return emptied && err == nil, err
+}
+
+func (idx *InvertedIndex) hasRules(rules string) bool {
+	same := false
+	_ = idx.db.View(func(tx *bolt.Tx) error {
+		same = string(tx.Bucket(bucketMeta).Get(keyRules)) == rules
+		return nil
+	})
+	return same
 }
 
 // Close closes the bbolt database.
@@ -429,13 +462,14 @@ func calculateIDF(docFreq, docCount int) float64 {
 	return math.Log(float64(docCount) / float64(docFreq))
 }
 
-// levenshteinDistance calculates the edit distance between two strings, bounded
-// by maxDist. Returns a value > maxDist immediately when the length difference
-// alone exceeds maxDist, avoiding the full O(L1*L2) computation.
-func levenshteinDistance(s1, s2 string, maxDist int) int {
-	if s1 == s2 {
+// levenshteinDistance is the number of characters to change between a and b,
+// bounded by maxDist: it is more than maxDist at once when the lengths alone
+// differ by more, which avoids the full computation.
+func levenshteinDistance(a, b string, maxDist int) int {
+	if a == b {
 		return 0
 	}
+	s1, s2 := []rune(a), []rune(b)
 	if len(s1) == 0 {
 		return len(s2)
 	}

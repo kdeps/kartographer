@@ -2,15 +2,15 @@
 package text
 
 import (
-	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
-var wordRe = regexp.MustCompile(`[\p{L}\p{N}]+`) //nolint:gochecknoglobals // fixed pattern
-
 // Options is the policy for turning text into words. The caller owns it: a
-// word shorter than MinWordLength or in Stopwords is dropped, and a word is
-// stemmed when it is at least MinStemLength once its suffix is removed.
+// word with fewer letters than MinWordLength or in Stopwords is dropped, and a
+// word is stemmed when it is at least MinStemLength once its suffix is removed.
+// Stopwords are written as Fold writes them: lower case, without accents.
 type Options struct {
 	MinWordLength int
 	MinStemLength int
@@ -19,11 +19,12 @@ type Options struct {
 
 // Words returns the stemmed words of s that pass o. camelCase and snake_case
 // are split first, and the original text is kept too, so both forms match.
+// Terms says how each script is split.
 func Words(s string, o Options) []string {
 	var out []string
-	for _, w := range wordRe.FindAllString(strings.ToLower(SplitCamel(s)), -1) {
-		if len(w) >= o.MinWordLength && !o.Stopwords[w] {
-			out = append(out, Stem(w, o.MinStemLength))
+	for _, t := range Terms(SplitCamel(s), nil) {
+		if (t.Dense || utf8.RuneCountInString(t.Text) >= o.MinWordLength) && !o.Stopwords[t.Text] {
+			out = append(out, Stem(t.Text, o.MinStemLength))
 		}
 	}
 	return out
@@ -50,7 +51,7 @@ func SplitCamel(s string) string {
 	var b strings.Builder
 	prevLower := false
 	for _, r := range s {
-		isUpper := r >= 'A' && r <= 'Z'
+		isUpper := unicode.IsUpper(r)
 		if isUpper && prevLower {
 			b.WriteByte(' ')
 		}
@@ -58,7 +59,7 @@ func SplitCamel(s string) string {
 			r = ' '
 		}
 		b.WriteRune(r)
-		prevLower = r >= 'a' && r <= 'z'
+		prevLower = unicode.IsLower(r)
 	}
 	return s + " " + b.String()
 }

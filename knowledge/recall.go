@@ -259,10 +259,10 @@ type scored struct {
 // seeds are the best-matching nodes for query, best first.
 func (ix *Index) seeds(query string) []scored {
 	q := text.Set(ix.words(query))
-	lowerQuery := strings.ToLower(query)
+	foldedQuery := text.Fold(query)
 	var out []scored
 	for id, toks := range ix.terms {
-		if s := ix.score(id, toks, q, lowerQuery); s > 0 {
+		if s := ix.score(id, toks, q, foldedQuery); s > 0 {
 			out = append(out, scored{id, s})
 		}
 	}
@@ -282,7 +282,7 @@ func (ix *Index) seeds(query string) []scored {
 // label words are boosted) and boosts it again when the whole label appears.
 // Words that only the note's text holds count by TextMatchWeight, once the
 // note holds TextMinWords of the query's words.
-func (ix *Index) score(id string, toks []string, q map[string]bool, lowerQuery string) float64 {
+func (ix *Index) score(id string, toks []string, q map[string]bool, foldedQuery string) float64 {
 	var s, body float64
 	matched := 0
 	for t := range ix.text[id] {
@@ -305,9 +305,9 @@ func (ix *Index) score(id string, toks []string, q map[string]bool, lowerQuery s
 	if body > 0 && matched >= min(ix.opt.Tuning.TextMinWords, len(q)) {
 		s += body
 	}
-	label := strings.ToLower(strings.TrimPrefix(ix.byID[id].Label, "#"))
+	label := text.Fold(strings.TrimPrefix(ix.byID[id].Label, "#"))
 	// A label no longer than the shortest matchable word is too common to prove a match.
-	if s > 0 && len(label) > ix.opt.Words.MinWordLength && strings.Contains(lowerQuery, label) {
+	if s > 0 && len(label) > ix.opt.Words.MinWordLength && strings.Contains(foldedQuery, label) {
 		s *= ix.opt.Tuning.FullLabelBoost
 	}
 	return s * ix.nodeWeight(ix.byID[id])

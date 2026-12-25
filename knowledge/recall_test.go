@@ -158,3 +158,25 @@ func TestRecallMatchesTheTextOfANote(t *testing.T) {
 		}
 	}
 }
+
+func TestRecallInOtherLanguages(t *testing.T) {
+	docs := []Doc{
+		{Path: "ja.md", Title: "返品ポリシー", Summary: "返品は購入後三十日以内に受け付けます。"},
+		{Path: "fr.md", Title: "Congés payés", Summary: "Les salariés ont 25 jours."},
+		{Path: "hi.md", Title: "नीति", Summary: "वापसी तीस दिनों के भीतर"},
+	}
+	b := NewBuilder()
+	r := NewResolver(docs)
+	for _, d := range docs {
+		b.AddDoc(d, r)
+	}
+	ix := NewIndex(b.Graph(), Options{Words: testWords, Tuning: testTuning})
+	for q, want := range map[string]string{
+		"返品はできますか": "ja.md", "conges payes": "fr.md", "congé": "fr.md", "नीति": "hi.md",
+	} {
+		hits := ix.Recall(q, 0, 0).Hits
+		if len(hits) != 1 || hits[0].Note != want {
+			t.Errorf("recall(%q) = %v, want %s", q, hits, want)
+		}
+	}
+}

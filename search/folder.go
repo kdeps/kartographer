@@ -87,9 +87,13 @@ type FolderOptions struct {
 // IndexFolder brings idx up to date with the files under root that pass the
 // filter and the glob: a file whose modification time is the indexed one is
 // skipped, the rest are read in parallel and written in batches, and the
-// documents of files no longer there are removed. It returns how many files
-// it read.
+// documents of files no longer there are removed. An index whose terms were
+// split by other rules than the tokenizer's is built again. It returns how
+// many files it read.
 func IndexFolder(idx *InvertedIndex, root string, o FolderOptions) (int, error) {
+	if _, err := idx.UseRules(o.Tokenizer.Rules()); err != nil {
+		return 0, err
+	}
 	workers := o.Workers
 	if workers <= 0 {
 		workers = runtime.GOMAXPROCS(0)

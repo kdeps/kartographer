@@ -70,3 +70,19 @@ func TestLoadMissingFileIsEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
+
+func TestSearchInOtherLanguages(t *testing.T) {
+	s := Open(filepath.Join(t.TempDir(), "n.json"))
+	for _, text := range []string{"返品は三十日以内です", "Le congé dure 25 jours", "Возврат бесплатный"} {
+		_, err := s.Add(text, nil)
+		require.NoError(t, err)
+	}
+	for query, want := range map[string]string{
+		"返品はできますか": "返品は三十日以内です", "CONGE": "Le congé dure 25 jours", "возврат": "Возврат бесплатный",
+	} {
+		got, err := s.Search(query, 1)
+		require.NoError(t, err)
+		require.Len(t, got, 1, query)
+		assert.Equal(t, want, got[0].Text)
+	}
+}
