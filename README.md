@@ -32,10 +32,10 @@ kartographer -rules rules.yaml affected "Leiden" --depth 2 # what depends on it
 
 In your own project, use your own words, for example `query "where is the retry"`. `no matches` means that no symbol has one of the words in its name or its path. Go projects get the most exact map; for other languages see [Language support](#language-support).
 
-`update` prints what it found (the count of call edges can differ a little from run to run):
+`update` prints what it found (the two counts grow with the code):
 
 ```text
-indexed github.com/kdeps/kartographer: 1021 symbols, 1794 call edges
+indexed github.com/kdeps/kartographer: 1024 symbols, 1848 call edges
 ```
 
 and `query` prints each match with its file, line, score and source:
