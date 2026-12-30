@@ -19,19 +19,23 @@ go install github.com/kdeps/kartographer/cmd/kartographer-mcp@main   # only for 
 curl -LO https://raw.githubusercontent.com/kdeps/kdeps/main/assets/codegraph/rules.yaml
 ```
 
-**3. Index your project and ask.** Run these in the root of a Go module:
+**3. Index a project and ask.** Run the commands in the root of a project. To get the same output as on this page, use the code of kartographer itself:
 
 ```bash
+git clone https://github.com/kdeps/kartographer && cd kartographer
+mv ../rules.yaml .
 kartographer -rules rules.yaml update                      # build the index
-kartographer -rules rules.yaml query "where is the retry"  # find code by a question
+kartographer -rules rules.yaml query "Leiden"              # find code by a name or a question
 kartographer -rules rules.yaml explain "Leiden"            # one symbol, its source and neighbours
 kartographer -rules rules.yaml affected "Leiden" --depth 2 # what depends on it
 ```
 
-`update` prints what it found:
+In your own project, use your own words, for example `query "where is the retry"`. `no matches` means that no symbol has one of the words in its name or its path. Go projects get the most exact map; for other languages see [Language support](#language-support).
+
+`update` prints what it found (the count of call edges can differ a little from run to run):
 
 ```text
-indexed github.com/kdeps/kartographer: 1021 symbols, 1803 call edges
+indexed github.com/kdeps/kartographer: 1021 symbols, 1794 call edges
 ```
 
 and `query` prints each match with its file, line, score and source:
@@ -100,7 +104,7 @@ kartographer -rules rules.yaml export wiki -o site/          # index plus one pa
 kartographer -rules rules.yaml add "https://example.com/a"   # fetch a page into ./raw
 ```
 
-Global flags: `-rules FILE` (required), `-dir DIR` (module root, default `.`), `-no-cache`.
+`-rules FILE` is required and goes before the command. Each command also takes `-dir DIR` (the project root, default `.`) and `-no-cache` (build the index again) after its name: `kartographer -rules rules.yaml query "retry" -dir ../other`.
 
 `query` takes `--k`, `--budget` and `--skeleton`. `add` takes `--dir-raw` (default `raw`), `--author` and `--contributor`; it uses `--dir-raw` rather than `--dir` because `-dir` selects the module root.
 

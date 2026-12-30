@@ -35,7 +35,8 @@ commands:
   changes [base]                     the symbols that changes against base (default HEAD) touch, and what they affect
   add "<url>" [--dir-raw raw]        fetch a page into the raw directory (--author, --contributor)
 
-flags: -rules FILE (required), -dir DIR (default .), -no-cache`
+flags: -rules FILE (required, before the command)
+       -dir DIR (default .) and -no-cache, after the command`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
