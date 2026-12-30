@@ -132,6 +132,7 @@ func indexGo(root string, idx *Index, deps map[string][]string) error {
 	cg.DeleteSyntheticNodes()
 	idx.refs = referencesIn(fns, root, mods, prog.Fset)
 
+	variants := map[string][]map[string]bool{}
 	for fn := range fns {
 		if !inModule(fn, mods) || !fn.Pos().IsValid() {
 			continue
@@ -154,7 +155,15 @@ func indexGo(root string, idx *Index, deps map[string][]string) error {
 			Language: "go",
 			IsTest:   strings.HasSuffix(rel, "_test.go"),
 		}
-		callees, inferred := calleesOf(cg, fn, mods)
+		callees, viaInterface := calleesOf(cg, fn, mods)
+		direct := map[string]bool{}
+		for _, c := range callees {
+			direct[c] = !viaInterface[c]
+		}
+		variants[name] = append(variants[name], direct)
+	}
+	for name, calls := range variants {
+		callees, inferred := mergeVariants(calls)
 		deps[name] = callees
 		if len(inferred) > 0 {
 			if idx.inferred == nil {
@@ -164,6 +173,32 @@ func indexGo(root string, idx *Index, deps map[string][]string) error {
 		}
 	}
 	return nil
+}
+
+// mergeVariants joins the calls of the variants of one function. With tests
+// loaded, a package is built more than once (alone, and with its test files),
+// so the same function is there two times under one name, and each variant
+// resolves its own set of calls through function values and interfaces. One
+// variant alone would make the edges depend on the order of a map. Each map
+// is callee -> true when the call is direct. A callee is inferred only when no
+// variant calls it directly.
+func mergeVariants(calls []map[string]bool) ([]string, map[string]bool) {
+	direct := map[string]bool{}
+	for _, c := range calls {
+		for callee, isDirect := range c {
+			direct[callee] = direct[callee] || isDirect
+		}
+	}
+	callees := make([]string, 0, len(direct))
+	inferred := map[string]bool{}
+	for callee, isDirect := range direct {
+		callees = append(callees, callee)
+		if !isDirect {
+			inferred[callee] = true
+		}
+	}
+	sort.Strings(callees)
+	return callees, inferred
 }
 
 // indexServers runs the registry's language server for each non-Go language
