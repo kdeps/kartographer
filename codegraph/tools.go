@@ -7,23 +7,26 @@ import (
 	"github.com/kdeps/kartographer/mcp"
 )
 
-// Default result limits, for the tools.
 // Tools returns the code graph tools under stable names.
 //
 // strict_calls and code_only are accepted for compatibility. The index holds
 // only resolved calls and only code nodes, so both have no effect yet.
 func Tools(ix *Index) []mcp.Tool {
-	tools := append(tierOneTools(ix), Tier2Tools(ix)...)
+	tools := append(symbolTools(ix), fileTools(ix)...)
+	tools = append(tools, Tier2Tools(ix)...)
 	tools = append(tools, Tier3Tools(ix)...)
 	tools = append(tools, RefTools(ix)...)
 	return append(tools, ChangesTools(ix)...)
 }
 
-func tierOneTools(ix *Index) []mcp.Tool {
+// ruleLimitArg is the schema of a result limit whose maximum the rules give.
+func ruleLimitArg(def int) map[string]any {
+	return map[string]any{"type": "integer", "minimum": 1, "maximum": rules.Limits.MaxResult, "default": def}
+}
+
+// symbolTools find symbols, and what is next to them in the call graph.
+func symbolTools(ix *Index) []mcp.Tool {
 	symbolArg := map[string]any{"type": "string", "description": "Symbol name, e.g. 'Type.Method' or 'pkg.Func'."}
-	limitArg := func(def int) map[string]any {
-		return map[string]any{"type": "integer", "minimum": 1, "maximum": rules.Limits.MaxResult, "default": def}
-	}
 	strictArg := map[string]any{"type": "boolean", "default": true, "description": "Accepted for compatibility; only resolved calls are indexed."}
 	return []mcp.Tool{
 		{
@@ -32,7 +35,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 			InputSchema: schema(map[string]any{
 				"term":      map[string]any{"type": "string", "description": "Substring of the symbol name."},
 				"code_only": map[string]any{"type": "boolean", "default": false, "description": "Accepted for compatibility; every node is code."},
-				"limit":     limitArg(rules.Limits.FindSymbol),
+				"limit":     ruleLimitArg(rules.Limits.FindSymbol),
 			}, "term"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -54,7 +57,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 			InputSchema: schema(map[string]any{
 				"symbol":       symbolArg,
 				"strict_calls": strictArg,
-				"limit":        limitArg(rules.Limits.Callers),
+				"limit":        ruleLimitArg(rules.Limits.Callers),
 			}, "symbol"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -78,7 +81,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 			InputSchema: schema(map[string]any{
 				"symbol":       symbolArg,
 				"strict_calls": strictArg,
-				"limit":        limitArg(rules.Limits.Callees),
+				"limit":        ruleLimitArg(rules.Limits.Callees),
 			}, "symbol"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -102,7 +105,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 			InputSchema: schema(map[string]any{
 				"target":    symbolArg,
 				"max_seeds": map[string]any{"type": "integer", "minimum": 1, "maximum": 30, "default": rules.Limits.ImpactSeeds},
-				"limit":     limitArg(rules.Limits.Impact),
+				"limit":     ruleLimitArg(rules.Limits.Impact),
 			}, "target"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -124,7 +127,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 			Description: "Test functions that reach a symbol or a file through callers.",
 			InputSchema: schema(map[string]any{
 				"target": map[string]any{"type": "string", "description": "A symbol name, or a module-relative file path."},
-				"limit":  limitArg(rules.Limits.TestsFor),
+				"limit":  ruleLimitArg(rules.Limits.TestsFor),
 			}, "target"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -141,12 +144,18 @@ func tierOneTools(ix *Index) []mcp.Tool {
 				return render(found, nil)
 			},
 		},
+	}
+}
+
+// fileTools answer questions about files and about the whole module.
+func fileTools(ix *Index) []mcp.Tool {
+	return []mcp.Tool{
 		{
 			Name:        "rank_files",
 			Description: "Rank the files that match a question by the symbols in them. Keyword match, not semantic.",
 			InputSchema: schema(map[string]any{
 				"question": map[string]any{"type": "string", "description": "A question or a few keywords."},
-				"limit":    limitArg(rules.Limits.RankFiles),
+				"limit":    ruleLimitArg(rules.Limits.RankFiles),
 			}, "question"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -208,7 +217,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 			Description: "A file's dependencies (files it calls into) and dependents (files that call into it), from the call graph.",
 			InputSchema: schema(map[string]any{
 				"file":         map[string]any{"type": "string", "description": "Module-relative file path."},
-				"limit":        limitArg(rules.Limits.FileNeighbors),
+				"limit":        ruleLimitArg(rules.Limits.FileNeighbors),
 				"symbols_only": map[string]any{"type": "boolean", "default": false, "description": "Return the file's symbols only."},
 			}, "file"),
 			Handle: func(raw json.RawMessage) (string, error) {

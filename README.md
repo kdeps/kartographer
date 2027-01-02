@@ -105,9 +105,11 @@ kartographer -rules rules.yaml export graphml [-o FILE]      # graphml, html, sv
 kartographer -rules rules.yaml export obsidian -o vault/     # one note per symbol, linked by calls
 kartographer -rules rules.yaml export wiki -o site/          # index plus one page per file
 kartographer -rules rules.yaml add "https://example.com/a"   # fetch a page into ./raw
+kartographer help                                            # every command, no rules needed
+kartographer version                                         # which build this is, no rules needed
 ```
 
-`-rules FILE` is required and goes before the command. Each command also takes `-dir DIR` (the project root, default `.`) and `-no-cache` (build the index again) after its name: `kartographer -rules rules.yaml query "retry" -dir ../other`.
+`-rules FILE` is required, except for `help` and `version`, and goes before the command. Each command also takes `-dir DIR` (the project root, default `.`) and `-no-cache` (build the index again) after its name: `kartographer -rules rules.yaml query "retry" -dir ../other`.
 
 `query` takes `--k`, `--budget` and `--skeleton`. `add` takes `--dir-raw` (default `raw`), `--author` and `--contributor`; it uses `--dir-raw` rather than `--dir` because `-dir` selects the module root.
 
@@ -256,3 +258,7 @@ references, roots, err := ig.GraphAll()
 
 Re-running `IndexFolder` on the same database fully re-indexes the folder, overwriting prior records for files that
 still exist and updating the topic index accordingly.
+
+## Contributing and security
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the checks that CI runs. [SECURITY.md](SECURITY.md) says what kartographer trusts, and how to report a vulnerability.

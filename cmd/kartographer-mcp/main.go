@@ -14,10 +14,9 @@ import (
 	"time"
 
 	"github.com/kdeps/kartographer/codegraph"
+	"github.com/kdeps/kartographer/internal/version"
 	"github.com/kdeps/kartographer/mcp"
 )
-
-const version = "0.3.0"
 
 func main() {
 	dir := flag.String("dir", ".", "module root to index")
@@ -25,7 +24,13 @@ func main() {
 	listen := flag.String("listen", "", "serve MCP over HTTP at this address (POST /) instead of stdio, e.g. :8080; without a host it is this computer only")
 	origins := flag.String("allow-origin", "", "comma-separated web origins whose pages may use the HTTP server, besides localhost")
 	rulesPath := flag.String("rules", "", "YAML file of business rules (ranking, limits, stopwords); kdeps ships one")
+	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("kartographer-mcp", version.String())
+		return
+	}
 
 	if *rulesPath == "" {
 		fmt.Fprintln(os.Stderr, "kartographer-mcp: -rules is required")
@@ -53,7 +58,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "kartographer-mcp: missing:", m)
 	}
 
-	srv := &mcp.Server{Name: "kartographer", Version: version, Tools: codegraph.Tools(ix)}
+	srv := &mcp.Server{Name: "kartographer", Version: version.String(), Tools: codegraph.Tools(ix)}
 	if *listen != "" {
 		if *origins != "" {
 			srv.AllowedOrigins = strings.Split(*origins, ",")

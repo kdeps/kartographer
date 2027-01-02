@@ -1,0 +1,29 @@
+# CI runs golangci-lint with this file, at the version that the Makefile names.
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gocyclo
+    - gosec
+    - nilerr
+    - noctx
+  settings:
+    gocyclo:
+      min-complexity: 20
+    gosec:
+      excludes:
+        # Kartographer reads and writes the paths that its user names, runs the
+        # commands of its own registry, and makes files that others may read.
+        - G204
+        - G301
+        - G304
+        - G306
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx, gocyclo]
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

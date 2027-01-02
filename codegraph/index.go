@@ -272,7 +272,7 @@ func sourceFiles(root string) []string {
 	var out []string
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // unreadable paths are skipped
 		}
 		if d.IsDir() {
 			if p != root && (strings.HasPrefix(d.Name(), ".") || skipDirs[d.Name()]) {
@@ -521,7 +521,7 @@ func inModule(fn *ssa.Function, mods modules) bool {
 
 // modulePath reads the module directive of root/go.mod.
 func modulePath(root string) (string, error) {
-	raw, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	raw, err := os.ReadFile(filepath.Join(root, "go.mod")) //nolint:gosec // the user names the root
 	if err != nil {
 		return "", err
 	}
@@ -533,8 +533,11 @@ func modulePath(root string) (string, error) {
 }
 
 func relPath(root, file string) string {
-	r := strings.TrimSuffix(root, "/") + "/"
-	return strings.TrimPrefix(file, r)
+	rel, err := filepath.Rel(root, file)
+	if err != nil {
+		return file
+	}
+	return filepath.ToSlash(rel)
 }
 
 // names are the symbol names, in order.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os/exec"
@@ -26,7 +27,7 @@ func changesCommand(out io.Writer, dir, base string, depth, limit int, noCache b
 // gitDiff is the unified diff of dir against base, with paths relative to dir,
 // so it matches a module that is below the repository root.
 func gitDiff(dir, base string) (string, error) {
-	raw, err := exec.Command("git", "-C", dir, "diff", "--unified=0", "--relative", base).Output() //nolint:gosec // base is the user's revision
+	raw, err := exec.CommandContext(context.Background(), "git", "-C", dir, "diff", "--unified=0", "--relative", base).Output() //nolint:gosec // base is the user's revision
 	if err != nil {
 		return "", fmt.Errorf("git diff %s: %w", base, err)
 	}

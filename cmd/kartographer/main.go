@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/kdeps/kartographer/codegraph"
+	"github.com/kdeps/kartographer/internal/version"
 )
 
 const usage = `usage: kartographer -rules FILE <command> [flags] [args]
@@ -34,6 +35,8 @@ commands:
   export FORMAT [-o FILE|DIR]        write the graph: graphml, html, svg, obsidian, wiki, neo4j, falkordb
   changes [base]                     the symbols that changes against base (default HEAD) touch, and what they affect
   add "<url>" [--dir-raw raw]        fetch a page into the raw directory (--author, --contributor)
+  version                            print the version (no -rules needed)
+  help                               print this text (no -rules needed)
 
 flags: -rules FILE (required, before the command)
        -dir DIR (default .) and -no-cache, after the command`
@@ -47,10 +50,22 @@ func run(args []string, out, errw io.Writer) int {
 	global := flag.NewFlagSet("kartographer", flag.ContinueOnError)
 	global.SetOutput(errw)
 	rulesPath := global.String("rules", "", "YAML file of business rules")
-	if err := global.Parse(args); err != nil {
+	global.Usage = func() { _, _ = fmt.Fprintln(errw, usage) }
+	showVersion := global.Bool("version", false, "print the version")
+	if err := global.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return 0
+	} else if err != nil {
 		return 2
 	}
 	rest := global.Args()
+	if *showVersion || (len(rest) > 0 && rest[0] == "version") {
+		_, _ = fmt.Fprintln(out, "kartographer", version.String())
+		return 0
+	}
+	if len(rest) > 0 && rest[0] == "help" {
+		_, _ = fmt.Fprintln(out, usage)
+		return 0
+	}
 	if len(rest) == 0 {
 		_, _ = fmt.Fprintln(errw, usage)
 		return 2
@@ -79,139 +94,184 @@ func run(args []string, out, errw io.Writer) int {
 
 var errUsage = errors.New("bad usage")
 
+// options are the flags of a command and its arguments.
+type options struct {
+	args                []string
+	dir                 string
+	noCache             bool
+	k, budget           int
+	skeleton, directed  bool
+	depth, limit        int
+	interval            time.Duration
+	outPath, rawDir     string
+	author, contributor string
+}
+
+// command is one command: what it needs as arguments, and what it does.
+type command struct {
+	minArgs int
+	needs   string // named in the error when arguments are missing
+	run     func(out io.Writer, o options) error
+}
+
 //nolint:gochecknoglobals // fixed command list
-var knownCommands = map[string]bool{"update": true, "query": true, "path": true, "explain": true, "affected": true,
-	"watch": true, "hook": true, "export": true, "add": true, "changes": true}
+var commands = map[string]command{
+	"update":   {run: updateCommand},
+	"query":    {1, `"<question>"`, queryCommand},
+	"path":     {2, `"<source>" "<target>"`, pathCommand},
+	"explain":  {1, `"<symbol>"`, explainCommand},
+	"affected": {1, `"<symbol>"`, affectedCommand},
+	"watch": {run: func(out io.Writer, o options) error {
+		return watchCommand(out, o.target(), o.interval, 0, o.noCache)
+	}},
+	"hook": {1, "install, uninstall or status", func(out io.Writer, o options) error {
+		return hookCommand(out, o.dir, o.args[0])
+	}},
+	"changes": {run: func(out io.Writer, o options) error {
+		base := "HEAD"
+		if len(o.args) > 0 {
+			base = o.args[0]
+		}
+		return changesCommand(out, o.dir, base, o.depth, o.limit, o.noCache)
+	}},
+	"add": {1, "a URL", func(out io.Writer, o options) error {
+		return addCommand(out, o.args[0], o.rawDir, o.author, o.contributor)
+	}},
+	"export": {1, "a format (graphml, html, svg, obsidian, wiki, neo4j, falkordb)", func(out io.Writer, o options) error {
+		return exportCommand(out, o.args[0], o.outPath, o.dir, o.noCache)
+	}},
+}
 
 // execute parses one command's flags and arguments, then runs it.
-func execute(cmd string, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	dir := fs.String("dir", ".", "module root")
-	noCache := fs.Bool("no-cache", false, "rebuild instead of reusing the saved index")
-	k := fs.Int("k", 5, "query: symbols to return")
-	budget := fs.Int("budget", 5000, "query: characters of source to return")
-	skeleton := fs.Bool("skeleton", false, "query: locations only, no source")
-	directed := fs.Bool("directed", false, "path: follow calls one way only")
-	depth := fs.Int("depth", 2, "affected: how many caller hops to follow")
-	limit := fs.Int("limit", 60, "affected: symbols to return")
-	interval := fs.Duration("interval", 2*time.Second, "watch: how often to check for changes")
-	outPath := fs.String("o", "", "export: file or directory to write (default stdout)")
-	rawDir := fs.String("dir-raw", "raw", "add: directory for the fetched page")
-	author := fs.String("author", "", "add: author recorded in the front matter")
-	contributor := fs.String("contributor", "", "add: contributor recorded in the front matter")
-	positional, flagArgs := splitArgs(args)
-	if err := fs.Parse(flagArgs); err != nil {
-		return fmt.Errorf("%w: %v", errUsage, err)
+func execute(name string, args []string, out io.Writer) error {
+	cmd, ok := commands[name]
+	if !ok {
+		return fmt.Errorf("%w: unknown command %q", errUsage, name)
 	}
-	positional = append(positional, fs.Args()...)
-
-	if cmd == "update" {
-		target := *dir
-		if len(positional) > 0 {
-			target = positional[0]
-		}
-		ix, err := load(target, *noCache)
-		if err != nil {
-			return err
-		}
-		symbols, edges := ix.Stats()
-		_, _ = fmt.Fprintf(out, "indexed %s: %d symbols, %d call edges\n", ix.Module, symbols, edges)
-		for _, m := range ix.Missing {
-			_, _ = fmt.Fprintf(out, "missing: %s\n", m)
-		}
+	o, err := parseOptions(name, args)
+	if errors.Is(err, flag.ErrHelp) {
+		_, _ = fmt.Fprintln(out, usage)
 		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUsage, err)
+	}
+	if len(o.args) < cmd.minArgs {
+		return fmt.Errorf("%w: %s needs %s", errUsage, name, cmd.needs)
+	}
+	return cmd.run(out, o)
+}
 
-	if !knownCommands[cmd] {
-		return fmt.Errorf("%w: unknown command %q", errUsage, cmd)
+func parseOptions(name string, args []string) (options, error) {
+	var o options
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&o.dir, "dir", ".", "module root")
+	fs.BoolVar(&o.noCache, "no-cache", false, "rebuild instead of reusing the saved index")
+	fs.IntVar(&o.k, "k", 5, "query: symbols to return")
+	fs.IntVar(&o.budget, "budget", 5000, "query: characters of source to return")
+	fs.BoolVar(&o.skeleton, "skeleton", false, "query: locations only, no source")
+	fs.BoolVar(&o.directed, "directed", false, "path: follow calls one way only")
+	fs.IntVar(&o.depth, "depth", 2, "affected: how many caller hops to follow")
+	fs.IntVar(&o.limit, "limit", 60, "affected: symbols to return")
+	fs.DurationVar(&o.interval, "interval", 2*time.Second, "watch: how often to check for changes")
+	fs.StringVar(&o.outPath, "o", "", "export: file or directory to write (default stdout)")
+	fs.StringVar(&o.rawDir, "dir-raw", "raw", "add: directory for the fetched page")
+	fs.StringVar(&o.author, "author", "", "add: author recorded in the front matter")
+	fs.StringVar(&o.contributor, "contributor", "", "add: contributor recorded in the front matter")
+	positional, flagArgs := splitArgs(args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return options{}, err
 	}
-	switch cmd {
-	case "watch":
-		target := *dir
-		if len(positional) > 0 {
-			target = positional[0]
-		}
-		return watchCommand(out, target, *interval, 0, *noCache)
-	case "hook":
-		if len(positional) == 0 {
-			return fmt.Errorf("%w: hook needs install, uninstall or status", errUsage)
-		}
-		return hookCommand(out, *dir, positional[0])
-	case "changes":
-		base := "HEAD"
-		if len(positional) > 0 {
-			base = positional[0]
-		}
-		return changesCommand(out, *dir, base, *depth, *limit, *noCache)
-	case "add":
-		if len(positional) == 0 {
-			return fmt.Errorf("%w: add needs a URL", errUsage)
-		}
-		return addCommand(out, positional[0], *rawDir, *author, *contributor)
-	case "export":
-		if len(positional) == 0 {
-			return fmt.Errorf("%w: export needs a format (graphml, html, svg, obsidian, wiki, neo4j, falkordb)", errUsage)
-		}
-		return exportCommand(out, positional[0], *outPath, *dir, *noCache)
+	o.args = append(positional, fs.Args()...)
+	return o, nil
+}
+
+// target is the module root of a command that takes it as an argument or as -dir.
+func (o options) target() string {
+	if len(o.args) > 0 {
+		return o.args[0]
 	}
-	if len(positional) == 0 || (cmd == "path" && len(positional) < 2) {
-		return fmt.Errorf("%w: %s needs %s", errUsage, cmd, map[string]string{
-			"query": `"<question>"`, "path": `"<source>" "<target>"`,
-			"explain": `"<symbol>"`, "affected": `"<symbol>"`,
-		}[cmd])
-	}
-	ix, err := load(*dir, *noCache)
+	return o.dir
+}
+
+func updateCommand(out io.Writer, o options) error {
+	ix, err := load(o.target(), o.noCache)
 	if err != nil {
 		return err
 	}
-	switch cmd {
-	case "query":
-		return printHits(out, ix.Query(strings.Join(positional, " "), *k, *budget, *skeleton), *skeleton)
-	case "path":
-		if *directed {
-			paths, err := ix.Trace(positional[0], positional[1], 1)
-			if err != nil {
-				return err
-			}
-			if len(paths) == 0 {
-				_, _ = fmt.Fprintln(out, "no path")
-				return nil
-			}
-			_, _ = fmt.Fprintln(out, strings.Join(paths[0], " -> "))
-			return nil
+	symbols, edges := ix.Stats()
+	_, _ = fmt.Fprintf(out, "indexed %s: %d symbols, %d call edges\n", ix.Module, symbols, edges)
+	for _, m := range ix.Missing {
+		_, _ = fmt.Fprintf(out, "missing: %s\n", m)
+	}
+	return nil
+}
+
+func queryCommand(out io.Writer, o options) error {
+	ix, err := load(o.dir, o.noCache)
+	if err != nil {
+		return err
+	}
+	return printHits(out, ix.Query(strings.Join(o.args, " "), o.k, o.budget, o.skeleton), o.skeleton)
+}
+
+func pathCommand(out io.Writer, o options) error {
+	ix, err := load(o.dir, o.noCache)
+	if err != nil {
+		return err
+	}
+	var path []string
+	arrow := " -- "
+	if o.directed {
+		arrow = " -> "
+		var paths [][]string
+		if paths, err = ix.Trace(o.args[0], o.args[1], 1); len(paths) > 0 {
+			path = paths[0]
 		}
-		path, err := ix.ShortestPath(positional[0], positional[1])
-		if err != nil {
-			return err
-		}
-		if path == nil {
-			_, _ = fmt.Fprintln(out, "no path")
-			return nil
-		}
-		_, _ = fmt.Fprintln(out, strings.Join(path, " -- "))
-		return nil
-	case "explain":
-		sym, body, neigh, err := ix.Node(positional[0], 12)
-		if err != nil {
-			return err
-		}
-		_, _ = fmt.Fprintf(out, "%s  %s:%d\n\n%s\n\nneighbours:\n", sym.Name, sym.File, sym.Line, body)
-		for _, n := range neigh {
-			_, _ = fmt.Fprintf(out, "  %s  %s:%d\n", n.Name, n.File, n.Line)
-		}
-		return nil
-	case "affected":
-		syms, err := ix.Affected(positional[0], *depth, *limit)
-		if err != nil {
-			return err
-		}
-		for _, s := range syms {
-			_, _ = fmt.Fprintf(out, "%s  %s:%d\n", s.Name, s.File, s.Line)
-		}
+	} else {
+		path, err = ix.ShortestPath(o.args[0], o.args[1])
+	}
+	if err != nil {
+		return err
+	}
+	if path == nil {
+		_, _ = fmt.Fprintln(out, "no path")
 		return nil
 	}
-	return fmt.Errorf("%w: unknown command %q", errUsage, cmd)
+	_, _ = fmt.Fprintln(out, strings.Join(path, arrow))
+	return nil
+}
+
+func explainCommand(out io.Writer, o options) error {
+	ix, err := load(o.dir, o.noCache)
+	if err != nil {
+		return err
+	}
+	sym, body, neigh, err := ix.Node(o.args[0], 12)
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintf(out, "%s  %s:%d\n\n%s\n\nneighbours:\n", sym.Name, sym.File, sym.Line, body)
+	for _, n := range neigh {
+		_, _ = fmt.Fprintf(out, "  %s  %s:%d\n", n.Name, n.File, n.Line)
+	}
+	return nil
+}
+
+func affectedCommand(out io.Writer, o options) error {
+	ix, err := load(o.dir, o.noCache)
+	if err != nil {
+		return err
+	}
+	syms, err := ix.Affected(o.args[0], o.depth, o.limit)
+	if err != nil {
+		return err
+	}
+	for _, s := range syms {
+		_, _ = fmt.Fprintf(out, "%s  %s:%d\n", s.Name, s.File, s.Line)
+	}
+	return nil
 }
 
 // splitArgs separates positional arguments from flags, so flags may come
@@ -234,7 +294,7 @@ func splitArgs(args []string) (positional, flags []string) {
 
 func isBoolFlag(a string) bool {
 	switch strings.TrimLeft(a, "-") {
-	case "no-cache", "skeleton", "directed":
+	case "no-cache", "skeleton", "directed", "h", "help":
 		return true
 	}
 	return false

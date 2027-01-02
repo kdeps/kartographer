@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -79,7 +80,7 @@ func hookCommand(out io.Writer, dir, sub string) error {
 // commonGitDir is the directory that holds the hooks of the repository at dir.
 // In a worktree, .git is a file, and the hooks are in the main repository.
 func commonGitDir(dir, gitDir string) string {
-	raw, err := exec.Command("git", "-C", dir, "rev-parse", "--git-common-dir").Output() //nolint:noctx // a one-off local command
+	raw, err := exec.CommandContext(context.Background(), "git", "-C", dir, "rev-parse", "--git-common-dir").Output()
 	if err != nil {
 		return gitDir
 	}

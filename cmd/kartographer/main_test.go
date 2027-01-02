@@ -112,3 +112,14 @@ func TestSplitArgsKeepsFlagValues(t *testing.T) {
 	assert.Equal(t, []string{"leaf", "TestEntry"}, pos)
 	assert.Equal(t, []string{"-dir", "x", "-skeleton", "-k", "3"}, flags)
 }
+
+func TestHelpAndVersionNeedNoRules(t *testing.T) {
+	for _, args := range [][]string{{"help"}, {"-h"}, {"version"}, {"-version"}} {
+		var out, errw bytes.Buffer
+		assert.Equal(t, 0, run(args, &out, &errw), args)
+		assert.Contains(t, out.String()+errw.String(), "kartographer", args)
+	}
+	out, _, code := runCLI(t, "query", "-h")
+	assert.Equal(t, 0, code)
+	assert.Contains(t, out, "usage: kartographer")
+}

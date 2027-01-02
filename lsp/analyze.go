@@ -285,5 +285,9 @@ func fileURI(path string) string {
 	if err != nil {
 		abs = path
 	}
-	return "file://" + filepath.ToSlash(abs)
+	abs = filepath.ToSlash(abs)
+	if !strings.HasPrefix(abs, "/") {
+		abs = "/" + abs // a Windows drive: file:///C:/dir
+	}
+	return "file://" + abs
 }

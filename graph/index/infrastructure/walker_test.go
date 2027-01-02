@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"path/filepath"
 	"sort"
 	"testing"
 
@@ -9,28 +10,28 @@ import (
 
 func TestAferoFileWalker_FiltersByExtension(t *testing.T) {
 	fs := afero.NewMemMapFs()
-	must(t, afero.WriteFile(fs, "/root/a.md", []byte("a"), 0o644))
-	must(t, afero.WriteFile(fs, "/root/b.txt", []byte("b"), 0o644))
-	must(t, afero.WriteFile(fs, "/root/skip.png", []byte("x"), 0o644))
-	must(t, afero.WriteFile(fs, "/root/sub/c.md", []byte("c"), 0o644))
+	must(t, afero.WriteFile(fs, filepath.FromSlash("/root/a.md"), []byte("a"), 0o644))
+	must(t, afero.WriteFile(fs, filepath.FromSlash("/root/b.txt"), []byte("b"), 0o644))
+	must(t, afero.WriteFile(fs, filepath.FromSlash("/root/skip.png"), []byte("x"), 0o644))
+	must(t, afero.WriteFile(fs, filepath.FromSlash("/root/sub/c.md"), []byte("c"), 0o644))
 
 	w := NewAferoFileWalker(fs)
-	got, err := w.Walk("/root", []string{".md", ".txt"})
+	got, err := w.Walk(filepath.FromSlash("/root"), []string{".md", ".txt"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	sort.Strings(got)
-	want := []string{"/root/a.md", "/root/b.txt", "/root/sub/c.md"}
+	want := []string{filepath.FromSlash("/root/a.md"), filepath.FromSlash("/root/b.txt"), filepath.FromSlash("/root/sub/c.md")}
 	assertPaths(t, got, want)
 }
 
 func TestAferoFileWalker_NoMatches(t *testing.T) {
 	fs := afero.NewMemMapFs()
-	must(t, afero.WriteFile(fs, "/root/a.png", []byte("a"), 0o644))
+	must(t, afero.WriteFile(fs, filepath.FromSlash("/root/a.png"), []byte("a"), 0o644))
 
 	w := NewAferoFileWalker(fs)
-	got, err := w.Walk("/root", []string{".md"})
+	got, err := w.Walk(filepath.FromSlash("/root"), []string{".md"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

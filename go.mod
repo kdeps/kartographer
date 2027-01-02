@@ -11,7 +11,7 @@ require (
 	go.etcd.io/bbolt v1.5.0
 	golang.org/x/mod v0.44.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/text v0.14.0
+	golang.org/x/text v0.45.0
 	golang.org/x/tools v0.54.0
 	gopkg.in/yaml.v3 v3.0.1
 )
