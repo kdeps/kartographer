@@ -131,7 +131,7 @@ func TestIndexFolder_ReadsAgainWhenTheWordRulesChange(t *testing.T) {
 	write(t, filepath.Join(root, "ja.md"), "返品は無料です")
 	idx, err := NewInvertedIndex(filepath.Join(t.TempDir(), "i.db"))
 	require.NoError(t, err)
-	defer idx.Close()
+	defer func() { _ = idx.Close() }()
 	o := folderOptions()
 	info, err := os.Stat(filepath.Join(root, "ja.md"))
 	require.NoError(t, err)

@@ -5,6 +5,7 @@ package lsp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,7 +56,7 @@ type message struct {
 
 // Start runs the server command and returns a client connected to it.
 func Start(bin string, args ...string) (*Client, error) {
-	cmd := exec.Command(bin, args...) //nolint:gosec // the command comes from the registry
+	cmd := exec.CommandContext(context.Background(), bin, args...) //nolint:gosec // the command comes from the registry
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

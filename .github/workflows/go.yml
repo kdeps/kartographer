@@ -5,23 +5,69 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  schedule:
+    # A new vulnerability can appear while the code stays the same.
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
-
     runs-on: ubuntu-latest
-
+    timeout-minutes: 30
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v2
-
-    - name: Set up Go
-      uses: actions/setup-go@v3
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version: '1.22'
+        go-version-file: go.mod
+    - name: go.mod is tidy
+      run: go mod tidy -diff
+    - name: Tests and coverage
+      run: make cover
+    - name: Races
+      run: make race
 
-    - name: Install dependencies
-      run: go mod tidy
+  # The other systems, and the newest Go: its type checker can change what the
+  # index sees.
+  portability:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { os: ubuntu-latest, go: stable }
+        - { os: macos-latest, go: stable }
+        - { os: windows-latest, go: stable }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: ${{ matrix.go }}
+    - run: go test ./...
 
-    - name: Run tests
-      run: go test ./...
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: stable
+    - run: make lint
+
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: stable
+        check-latest: true
+    - run: make vuln
