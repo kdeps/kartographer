@@ -23,9 +23,9 @@ func newTestIndexedGraph(t *testing.T, fs afero.Fs) *IndexedGraph {
 func seedFixture(t *testing.T, fs afero.Fs) {
 	t.Helper()
 	files := map[string]string{
-		"/root/a.md": "---\ntopics: [go]\n---\nSee [b](b.md).",
-		"/root/b.md": "---\ntopics: [go]\n---\nNo links.",
-		"/root/c.md": "---\ntopics: [rust]\n---\nUnrelated.",
+		filepath.FromSlash("/root/a.md"): "---\ntopics: [go]\n---\nSee [b](b.md).",
+		filepath.FromSlash("/root/b.md"): "---\ntopics: [go]\n---\nNo links.",
+		filepath.FromSlash("/root/c.md"): "---\ntopics: [rust]\n---\nUnrelated.",
 	}
 	for path, content := range files {
 		if err := afero.WriteFile(fs, path, []byte(content), 0o644); err != nil {
@@ -39,7 +39,7 @@ func TestIndexedGraph_IndexFolder_Count(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	n, err := ig.IndexFolder("/root", []string{".md"})
+	n, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"})
 	if err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
@@ -53,18 +53,18 @@ func TestIndexedGraph_GraphFile(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	if _, err := ig.IndexFolder("/root", []string{".md"}); err != nil {
+	if _, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"}); err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
 
-	references, related, err := ig.GraphFile("/root/a.md")
+	references, related, err := ig.GraphFile(filepath.FromSlash("/root/a.md"))
 	if err != nil {
 		t.Fatalf("GraphFile: %v", err)
 	}
-	if len(references["/root/a.md"]) != 1 || references["/root/a.md"][0] != "/root/b.md" {
-		t.Fatalf("unexpected references for a.md: %v", references["/root/a.md"])
+	if len(references[filepath.FromSlash("/root/a.md")]) != 1 || references[filepath.FromSlash("/root/a.md")][0] != filepath.FromSlash("/root/b.md") {
+		t.Fatalf("unexpected references for a.md: %v", references[filepath.FromSlash("/root/a.md")])
 	}
-	if len(related) != 1 || related[0] != "/root/b.md" {
+	if len(related) != 1 || related[0] != filepath.FromSlash("/root/b.md") {
 		t.Fatalf("unexpected related-by-topic for a.md: %v", related)
 	}
 }
@@ -74,7 +74,7 @@ func TestIndexedGraph_GraphTopic(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	if _, err := ig.IndexFolder("/root", []string{".md"}); err != nil {
+	if _, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"}); err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestIndexedGraph_GraphAll(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	if _, err := ig.IndexFolder("/root", []string{".md"}); err != nil {
+	if _, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"}); err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
 
@@ -107,7 +107,7 @@ func TestIndexedGraph_GraphAll(t *testing.T) {
 		t.Fatalf("unexpected reference graph size: %v", references)
 	}
 	// b.md is referenced by a.md, so only a.md and c.md are roots.
-	want := []string{"/root/a.md", "/root/c.md"}
+	want := []string{filepath.FromSlash("/root/a.md"), filepath.FromSlash("/root/c.md")}
 	if len(roots) != len(want) || roots[0] != want[0] || roots[1] != want[1] {
 		t.Fatalf("got roots %v, want %v", roots, want)
 	}
@@ -118,20 +118,20 @@ func TestIndexedGraph_ShowFile(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	if _, err := ig.IndexFolder("/root", []string{".md"}); err != nil {
+	if _, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"}); err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
 
 	out := captureOutput(func() {
-		if err := ig.ShowFile("/root/a.md"); err != nil {
+		if err := ig.ShowFile(filepath.FromSlash("/root/a.md")); err != nil {
 			t.Fatalf("ShowFile: %v", err)
 		}
 	})
 
-	if !strings.Contains(out, "/root/b.md") {
+	if !strings.Contains(out, filepath.FromSlash("/root/b.md")) {
 		t.Fatalf("expected reference to b.md in output, got:\n%s", out)
 	}
-	if !strings.Contains(out, "Related by topic:") || !strings.Contains(out, "/root/b.md") {
+	if !strings.Contains(out, "Related by topic:") || !strings.Contains(out, filepath.FromSlash("/root/b.md")) {
 		t.Fatalf("expected related-by-topic section, got:\n%s", out)
 	}
 }
@@ -141,7 +141,7 @@ func TestIndexedGraph_ShowTopic(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	if _, err := ig.IndexFolder("/root", []string{".md"}); err != nil {
+	if _, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"}); err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
 
@@ -151,10 +151,10 @@ func TestIndexedGraph_ShowTopic(t *testing.T) {
 		}
 	})
 
-	if !strings.Contains(out, "/root/a.md") || !strings.Contains(out, "/root/b.md") {
+	if !strings.Contains(out, filepath.FromSlash("/root/a.md")) || !strings.Contains(out, filepath.FromSlash("/root/b.md")) {
 		t.Fatalf("expected both go-tagged files in output, got:\n%s", out)
 	}
-	if strings.Contains(out, "/root/c.md") {
+	if strings.Contains(out, filepath.FromSlash("/root/c.md")) {
 		t.Fatalf("did not expect rust-tagged file in output, got:\n%s", out)
 	}
 }
@@ -164,7 +164,7 @@ func TestIndexedGraph_ShowAll(t *testing.T) {
 	seedFixture(t, fs)
 
 	ig := newTestIndexedGraph(t, fs)
-	if _, err := ig.IndexFolder("/root", []string{".md"}); err != nil {
+	if _, err := ig.IndexFolder(filepath.FromSlash("/root"), []string{".md"}); err != nil {
 		t.Fatalf("IndexFolder: %v", err)
 	}
 
@@ -174,7 +174,7 @@ func TestIndexedGraph_ShowAll(t *testing.T) {
 		}
 	})
 
-	for _, path := range []string{"/root/a.md", "/root/b.md", "/root/c.md"} {
+	for _, path := range []string{filepath.FromSlash("/root/a.md"), filepath.FromSlash("/root/b.md"), filepath.FromSlash("/root/c.md")} {
 		if !strings.Contains(out, path) {
 			t.Fatalf("expected %s in output, got:\n%s", path, out)
 		}
