@@ -5,8 +5,10 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +26,7 @@ func main() {
 	listen := flag.String("listen", "", "serve MCP over HTTP at this address (POST /) instead of stdio, e.g. :8080; without a host it is this computer only")
 	origins := flag.String("allow-origin", "", "comma-separated web origins whose pages may use the HTTP server, besides localhost")
 	rulesPath := flag.String("rules", "", "YAML file of business rules (ranking, limits, stopwords); kdeps ships one")
+	refresh := flag.Duration("refresh", 0, "look for changed files this often, e.g. 5s, and index the module again when there are; 0 means never")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 
@@ -46,6 +49,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Taken before the build, so a change during it is seen.
+	seen, err := codegraph.Fingerprint(*dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kartographer-mcp:", err)
+		os.Exit(1)
+	}
 	ix, err := load(*dir, *noCache)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "kartographer-mcp:", err)
@@ -59,6 +68,9 @@ func main() {
 	}
 
 	srv := &mcp.Server{Name: "kartographer", Version: version.String(), Tools: codegraph.Tools(ix)}
+	if *refresh > 0 {
+		go keepFresh(context.Background(), srv, *dir, seen, *refresh, os.Stderr)
+	}
 	if *listen != "" {
 		if *origins != "" {
 			srv.AllowedOrigins = strings.Split(*origins, ",")
@@ -89,6 +101,40 @@ func httpServer(addr string, h http.Handler) *http.Server {
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       time.Minute,
 		IdleTimeout:       2 * time.Minute,
+	}
+}
+
+// keepFresh indexes dir again when its files change, until ctx ends. Requests
+// use the old index while the new one is built, and also when the code does not
+// build, as in the middle of an edit. seen is the fingerprint of the index that
+// srv has now.
+func keepFresh(ctx context.Context, srv *mcp.Server, dir, seen string, every time.Duration, log io.Writer) {
+	wait := time.NewTimer(every)
+	defer wait.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wait.C:
+		}
+		start := time.Now()
+		now, err := codegraph.Fingerprint(dir)
+		if err != nil || now == seen {
+			wait.Reset(every)
+			continue
+		}
+		seen = now
+		ix, err := load(dir, false)
+		// A large module takes long to index. Rest for as long as that took, so
+		// that steady edits do not keep the computer busy all the time.
+		wait.Reset(max(every, time.Since(start)))
+		if err != nil {
+			_, _ = fmt.Fprintln(log, "kartographer-mcp: still on the old index:", err)
+			continue
+		}
+		srv.SetTools(codegraph.Tools(ix))
+		symbols, edges := ix.Stats()
+		_, _ = fmt.Fprintf(log, "kartographer-mcp: indexed %s again: %d symbols, %d call edges\n", ix.Module, symbols, edges)
 	}
 }
 
