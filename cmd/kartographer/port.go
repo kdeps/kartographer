@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ func hookCommand(out io.Writer, dir, sub string) error {
 	if _, err := os.Stat(gitDir); err != nil {
 		return fmt.Errorf("%s is not a git repository", dir)
 	}
-	hooks := filepath.Join(gitDir, "hooks")
+	hooks := filepath.Join(commonGitDir(dir, gitDir), "hooks")
 	switch sub {
 	case "install":
 		if err := os.MkdirAll(hooks, 0o755); err != nil {
@@ -73,6 +74,20 @@ func hookCommand(out io.Writer, dir, sub string) error {
 		return fmt.Errorf("%w: hook needs install, uninstall or status", errUsage)
 	}
 	return nil
+}
+
+// commonGitDir is the directory that holds the hooks of the repository at dir.
+// In a worktree, .git is a file, and the hooks are in the main repository.
+func commonGitDir(dir, gitDir string) string {
+	raw, err := exec.Command("git", "-C", dir, "rev-parse", "--git-common-dir").Output() //nolint:noctx // a one-off local command
+	if err != nil {
+		return gitDir
+	}
+	common := strings.TrimSpace(string(raw))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(dir, common)
+	}
+	return common
 }
 
 // writeHook adds the block to a hook (install) or removes it (!install). A hook
@@ -183,8 +198,8 @@ func exportCommand(out io.Writer, format, path, dir string, noCache bool) error 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	if err := write(f, ix); err != nil {
+	// A full disk can show up only when the file closes.
+	if err := errors.Join(write(f, ix), f.Close()); err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(out, "wrote %s\n", path)
@@ -206,9 +221,12 @@ func addCommand(out io.Writer, url, dir, author, contributor string) error {
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("fetch %s: %s", url, resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAddBytes))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAddBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(body) > maxAddBytes {
+		return fmt.Errorf("fetch %s: the page is larger than %d bytes", url, maxAddBytes)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

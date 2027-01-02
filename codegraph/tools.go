@@ -190,7 +190,7 @@ func tierOneTools(ix *Index) []mcp.Tool {
 				if a.Question == "" {
 					return "", fmt.Errorf("question is required")
 				}
-				hits := ix.Query(a.Question, pick(a.K, rules.Limits.QueryK), max(a.Budget, 500), a.Skeleton)
+				hits := ix.Query(a.Question, pick(a.K, rules.Limits.QueryK), queryBudget(a.Budget), a.Skeleton)
 				rows := make([]map[string]any, 0, len(hits))
 				for _, h := range hits {
 					row := map[string]any{"name": h.Symbol.Name, "file": h.Symbol.File, "line": h.Symbol.Line, "score": h.Score}
@@ -266,6 +266,24 @@ func schema(props map[string]any, required ...string) map[string]any {
 // pick returns n when it is a valid limit, else def.
 func pick(n, def int) int {
 	if n < 1 || n > rules.Limits.MaxResult {
+		return def
+	}
+	return n
+}
+
+// queryBudget is the characters of source a query returns: the configured
+// number when the caller gives none, and never under the schema's minimum.
+func queryBudget(n int) int {
+	const minBudget, maxBudget = 500, 50000
+	if n == 0 {
+		n = rules.Limits.QueryBudget
+	}
+	return min(max(n, minBudget), maxBudget)
+}
+
+// pickUpTo is pick for a limit whose maximum is not limits.max_result.
+func pickUpTo(n, def, most int) int {
+	if n < 1 || n > most {
 		return def
 	}
 	return n

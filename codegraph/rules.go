@@ -2,6 +2,8 @@ package codegraph
 
 import (
 	"errors"
+	"fmt"
+	"reflect"
 
 	"gopkg.in/yaml.v3"
 )
@@ -60,12 +62,32 @@ var (
 	configured bool            //nolint:gochecknoglobals // set once by Configure
 )
 
+// validate refuses a negative number: no rule has a meaning for one, and a
+// negative length would fail later, in the middle of a query.
+func (r rulesFile) validate() error {
+	sections := reflect.ValueOf(r)
+	for i := range sections.NumField() {
+		section := sections.Field(i)
+		for j := range section.NumField() {
+			v := section.Field(j)
+			if (v.CanInt() && v.Int() < 0) || (v.CanFloat() && v.Float() < 0) {
+				return fmt.Errorf("%s.%s must not be negative",
+					sections.Type().Field(i).Tag.Get("yaml"), section.Type().Field(j).Tag.Get("yaml"))
+			}
+		}
+	}
+	return nil
+}
+
 // Configure sets the business rules from YAML the caller supplies (ranking
 // weights, stopwords, result limits, path bounds). Build fails with
 // ErrNotConfigured until it succeeds.
 func Configure(data []byte) error {
 	var r rulesFile
 	if err := yaml.Unmarshal(data, &r); err != nil {
+		return err
+	}
+	if err := r.validate(); err != nil {
 		return err
 	}
 	set := make(map[string]bool, len(r.Ranking.Stopwords))

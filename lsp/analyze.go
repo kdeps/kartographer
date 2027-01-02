@@ -159,6 +159,11 @@ func Analyze(root, langID string, server []string, files []string) (Result, erro
 		}
 	}
 	res.Refs = usesOf(c, root, res)
+	// The loops skip a request that the server refuses. A broken connection is
+	// not that: the result would have silent holes.
+	if c.failed != nil {
+		return Result{}, c.failed
+	}
 	return res, nil
 }
 

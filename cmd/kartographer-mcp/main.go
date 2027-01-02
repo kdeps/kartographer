@@ -7,8 +7,10 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/kdeps/kartographer/codegraph"
@@ -20,7 +22,8 @@ const version = "0.3.0"
 func main() {
 	dir := flag.String("dir", ".", "module root to index")
 	noCache := flag.Bool("no-cache", false, "rebuild the index instead of reusing the saved one")
-	listen := flag.String("listen", "", "serve MCP over HTTP at this address (POST /) instead of stdio, e.g. :8080")
+	listen := flag.String("listen", "", "serve MCP over HTTP at this address (POST /) instead of stdio, e.g. :8080; without a host it is this computer only")
+	origins := flag.String("allow-origin", "", "comma-separated web origins whose pages may use the HTTP server, besides localhost")
 	rulesPath := flag.String("rules", "", "YAML file of business rules (ranking, limits, stopwords); kdeps ships one")
 	flag.Parse()
 
@@ -46,10 +49,17 @@ func main() {
 	symbols, edges := ix.Stats()
 	fmt.Fprintf(os.Stderr, "kartographer-mcp: indexed %s: %d symbols, %d call edges\n", ix.Module, symbols, edges)
 
+	for _, m := range ix.Missing {
+		fmt.Fprintln(os.Stderr, "kartographer-mcp: missing:", m)
+	}
+
 	srv := &mcp.Server{Name: "kartographer", Version: version, Tools: codegraph.Tools(ix)}
 	if *listen != "" {
-		hs := &http.Server{Addr: *listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-		fmt.Fprintf(os.Stderr, "kartographer-mcp: serving on %s\n", *listen)
+		if *origins != "" {
+			srv.AllowedOrigins = strings.Split(*origins, ",")
+		}
+		hs := httpServer(*listen, srv.Handler())
+		fmt.Fprintf(os.Stderr, "kartographer-mcp: serving on %s\n", hs.Addr)
 		if err := hs.ListenAndServe(); err != nil {
 			fmt.Fprintln(os.Stderr, "kartographer-mcp:", err)
 			os.Exit(1)
@@ -59,6 +69,21 @@ func main() {
 	if err := srv.Serve(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "kartographer-mcp:", err)
 		os.Exit(1)
+	}
+}
+
+// httpServer serves h at addr. An address without a host, such as ":8080", is
+// this computer only, since the server has no accounts: to serve a network, give
+// the host, such as "0.0.0.0:8080". The timeouts drop a client that stalls.
+func httpServer(addr string, h http.Handler) *http.Server {
+	if host, port, err := net.SplitHostPort(addr); err == nil && host == "" {
+		addr = net.JoinHostPort("127.0.0.1", port)
+	}
+	return &http.Server{
+		Addr: addr, Handler: h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Minute,
+		IdleTimeout:       2 * time.Minute,
 	}
 }
 

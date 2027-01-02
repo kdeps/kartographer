@@ -52,3 +52,36 @@ func TestHandlerRefusesOtherMethods(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
 	assert.Equal(t, http.MethodPost, resp.Header.Get("Allow"))
 }
+
+func TestHandlerChecksTheOriginOfWebPages(t *testing.T) {
+	srv := &Server{Name: "kartographer", Version: "test", AllowedOrigins: []string{"https://app.example.com"}}
+	for origin, want := range map[string]int{
+		"":                          http.StatusOK,
+		"http://localhost:3000":     http.StatusOK,
+		"http://127.0.0.1:8080":     http.StatusOK,
+		"http://[::1]:8080":         http.StatusOK,
+		"https://app.example.com":   http.StatusOK,
+		"https://evil.example":      http.StatusForbidden,
+		"http://localhost.evil.com": http.StatusForbidden,
+		"null":                      http.StatusForbidden,
+		"http://%zz":                http.StatusForbidden,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		assert.Equal(t, want, rec.Code, "origin %q", origin)
+	}
+}
+
+func TestAPanicInAToolIsAnErrorOfThatCall(t *testing.T) {
+	srv := &Server{Tools: []Tool{{Name: "bad", Handle: func(json.RawMessage) (string, error) { panic("boom") }}}}
+	var out strings.Builder
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"bad"}}` + "\n"
+	require.NoError(t, srv.Serve(strings.NewReader(call+`{"jsonrpc":"2.0","id":2,"method":"ping"}`+"\n"), &out))
+	assert.Contains(t, out.String(), "bad failed: boom")
+	assert.Contains(t, out.String(), `"isError":true`)
+	assert.Contains(t, out.String(), `"id":2`, "the server answers the next request")
+}

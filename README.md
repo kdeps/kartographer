@@ -83,7 +83,10 @@ The tools are:
 | Memory | `remember`, `recall`, `memories_about` |
 | Workspace | `list_modules`, `list_workspaces`, `set_workspace`, `stats`, `fetch` |
 
-Over HTTP, each client POSTs one JSON-RPC request to `/` and reads the JSON response; a notification gets `202`. Requests are handled one at a time, since the note store is not locked. The server is one process you run and point clients at. It has no accounts or TLS: put it behind a reverse proxy that adds them.
+Over HTTP, each client POSTs one JSON-RPC request to `/` and reads the JSON response; a notification gets `202`. Requests are handled one at a time. The server has no accounts or TLS, so these rules keep your code private:
+
+- An address without a host, such as `:8080`, is reachable from this computer only. To serve a network, give the host (`-listen 0.0.0.0:8080`), and put the server behind a reverse proxy that adds accounts and TLS.
+- A request from a web page is refused, unless the page is on localhost or you allow its origin: `-allow-origin https://app.example.com` (separate more than one with commas).
 
 ## All commands
 
@@ -136,7 +139,7 @@ kdeps ships a tuned one at [`assets/codegraph/rules.yaml`](https://github.com/kd
 
 ## Index cache
 
-`BuildCached` saves the index under `os.UserCacheDir()/kartographer/index`. It is reused until a file's path, size or modification time changes. `-no-cache` rebuilds it.
+`BuildCached` saves the index under `os.UserCacheDir()/kartographer/index`. It is reused until a file's path, size or modification time changes. `-no-cache` rebuilds it. When the index cannot be saved, the command still works and prints a warning.
 
 ## Language support
 
@@ -147,6 +150,8 @@ kdeps ships a tuned one at [`assets/codegraph/rules.yaml`](https://github.com/kd
 | Other, with no language server | A tree-sitter grammar, for Python, JavaScript, TypeScript (and TSX), Java and Rust. A call is matched to every function of the same name in the module, so each such edge is tagged `INFERRED`. |
 
 Tree-sitter uses cgo, so building Kartographer needs a C compiler.
+
+When a language server stops, or does not answer a request in 2 minutes, `update` prints a `missing:` line for that language and indexes the rest. Languages with a tree-sitter grammar use it instead.
 
 `lsp/registry.yaml` lists 13 languages, from C and C++ to Swift and C#. The first server on PATH for a language is used.
 

@@ -49,6 +49,13 @@ func (s *Store) Add(text string, tags []string) (Note, error) {
 	if text == "" {
 		return Note{}, errors.New("text is required")
 	}
+	// Two servers of one module share the file: without the lock, the last one
+	// to write would drop the note of the other.
+	unlock, err := store.Lock(s.path)
+	if err != nil {
+		return Note{}, err
+	}
+	defer unlock()
 	all, err := s.load()
 	if err != nil {
 		return Note{}, err

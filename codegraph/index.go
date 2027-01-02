@@ -47,6 +47,9 @@ type Index struct {
 	// Missing lists languages found in the module whose language server is
 	// not installed, so their symbols are absent.
 	Missing []string
+	// partial is set when a language server failed, so this index has less than
+	// a later build can give. It is not saved.
+	partial bool
 	deps    *graph.DependencyGraph
 	callers map[string][]string
 	refs    map[string][]Reference
@@ -224,18 +227,26 @@ func indexServers(root string, idx *Index, deps map[string][]string) error {
 		lang := langByID(reg, id)
 		server := lang.Server()
 		if server == nil {
-			if treesitter.Supports(id) {
-				if err := indexTreeSitter(root, id, byLang[id], idx, deps); err != nil {
-					return fmt.Errorf("%s: %w", id, err)
-				}
+			if !treesitter.Supports(id) {
+				idx.Missing = append(idx.Missing, fmt.Sprintf("%s: none of %v is installed", id, serverNames(lang)))
 				continue
 			}
-			idx.Missing = append(idx.Missing, fmt.Sprintf("%s: none of %v is installed", id, serverNames(lang)))
+			if err := indexTreeSitter(root, id, byLang[id], idx, deps); err != nil {
+				return fmt.Errorf("%s: %w", id, err)
+			}
 			continue
 		}
 		res, err := lsp.Analyze(root, id, server, byLang[id])
 		if err != nil {
-			return fmt.Errorf("%s: %w", id, err)
+			// A server that fails costs the map of its language, not the whole map.
+			idx.partial = true
+			idx.Missing = append(idx.Missing, fmt.Sprintf("%s: %s failed: %v", id, server[0], err))
+			if treesitter.Supports(id) {
+				if err := indexTreeSitter(root, id, byLang[id], idx, deps); err != nil {
+					return fmt.Errorf("%s: %w", id, err)
+				}
+			}
+			continue
 		}
 		for _, f := range res.Funcs {
 			idx.Symbols[f.Key] = Symbol{Name: f.Key, File: f.File, Line: f.Line, End: f.End, Language: id, IsTest: isTestFile(f.File)}

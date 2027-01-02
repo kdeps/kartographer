@@ -37,3 +37,9 @@ func TestLoadFailsOnMissingDirectory(t *testing.T) {
 	_, err := load("../../codegraph/testdata/nope", true)
 	assert.Error(t, err)
 }
+
+func TestListenWithoutAHostIsThisComputerOnly(t *testing.T) {
+	assert.Equal(t, "127.0.0.1:8080", httpServer(":8080", nil).Addr)
+	assert.Equal(t, "0.0.0.0:8080", httpServer("0.0.0.0:8080", nil).Addr)
+	assert.NotZero(t, httpServer(":8080", nil).ReadTimeout)
+}
