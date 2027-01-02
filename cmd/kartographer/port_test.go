@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/xml"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -159,4 +160,20 @@ func copyTree(src, dst string) error {
 		}
 		return os.WriteFile(filepath.Join(dst, rel), raw, 0o600)
 	})
+}
+
+func TestHookInstallWorksInAWorktree(t *testing.T) {
+	repo, tree := t.TempDir(), filepath.Join(t.TempDir(), "tree")
+	git := func(args ...string) {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "x")
+	git("worktree", "add", "-q", tree)
+
+	var out bytes.Buffer
+	require.NoError(t, hookCommand(&out, tree, "install"))
+	assert.FileExists(t, filepath.Join(repo, ".git", "hooks", "post-commit"))
 }

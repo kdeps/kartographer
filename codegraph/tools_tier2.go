@@ -7,6 +7,12 @@ import (
 	"github.com/kdeps/kartographer/mcp"
 )
 
+// The largest limits that render_subgraph accepts.
+const (
+	maxRenderNodes = 2000
+	maxRenderEdges = 20000
+)
+
 // Tier2Tools are the path, neighbourhood and source tools.
 // references and imports_exports are not served: they need
 // non-call references and import statements, which the index does not store.
@@ -155,8 +161,8 @@ func Tier2Tools(ix *Index) []mcp.Tool {
 			InputSchema: schema(map[string]any{
 				"seeds":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 				"depth":      map[string]any{"type": "integer", "minimum": 1, "maximum": 3, "default": rules.Limits.RenderDepth},
-				"node_limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 2000, "default": rules.Limits.RenderNodes},
-				"edge_limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 20000, "default": rules.Limits.RenderEdges},
+				"node_limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRenderNodes, "default": rules.Limits.RenderNodes},
+				"edge_limit": map[string]any{"type": "integer", "minimum": 1, "maximum": maxRenderEdges, "default": rules.Limits.RenderEdges},
 			}, "seeds"),
 			Handle: func(raw json.RawMessage) (string, error) {
 				var a struct {
@@ -171,8 +177,8 @@ func Tier2Tools(ix *Index) []mcp.Tool {
 				if len(a.Seeds) == 0 {
 					return "", fmt.Errorf("seeds is required")
 				}
-				nodes, edges := ix.Neighbourhood(a.Seeds, pick(a.Depth, rules.Limits.RenderDepth), pick(a.NodeLimit, rules.Limits.RenderNodes))
-				if limit := pick(a.EdgeLimit, rules.Limits.RenderEdges); len(edges) > limit {
+				nodes, edges := ix.Neighbourhood(a.Seeds, pick(a.Depth, rules.Limits.RenderDepth), pickUpTo(a.NodeLimit, rules.Limits.RenderNodes, maxRenderNodes))
+				if limit := pickUpTo(a.EdgeLimit, rules.Limits.RenderEdges, maxRenderEdges); limit > 0 && len(edges) > limit {
 					edges = edges[:limit]
 				}
 				links := make([]map[string]string, 0, len(edges))

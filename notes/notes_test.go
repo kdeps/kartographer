@@ -1,7 +1,9 @@
 package notes
 
 import (
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -85,4 +87,19 @@ func TestSearchInOtherLanguages(t *testing.T) {
 		require.Len(t, got, 1, query)
 		assert.Equal(t, want, got[0].Text)
 	}
+}
+
+func TestTwoStoresOfOneFileKeepEveryNote(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "n.json")
+	var wg sync.WaitGroup
+	for i := range 10 {
+		wg.Go(func() {
+			_, err := Open(path).Add(fmt.Sprintf("note %d", i), nil)
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+	all, err := Open(path).load()
+	require.NoError(t, err)
+	assert.Len(t, all, 10)
 }

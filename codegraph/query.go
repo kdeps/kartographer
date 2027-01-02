@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Keyword ranking: a symbol scores for each query word its name or file path
@@ -73,9 +74,7 @@ func (ix *Index) Query(question string, k, budget int, skeleton bool) []Hit {
 	left := budget
 	for i := range hits {
 		body := ix.body(hits[i].Symbol)
-		if len(body) > left {
-			body = body[:max(left, 0)]
-		}
+		body = cut(body, left)
 		hits[i].Body = body
 		left -= len(body)
 	}
@@ -147,6 +146,19 @@ func (ix *Index) body(sym Symbol) string {
 	}
 	end := min(start+rules.Ranking.BodyLines, len(lines))
 	return strings.Join(lines[start:end], "\n")
+}
+
+// cut is the longest start of s that has at most n bytes and ends at a whole
+// character.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	n = max(n, 0)
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func sortHits(hits []Hit) {

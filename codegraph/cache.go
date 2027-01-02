@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/charmbracelet/log"
 
 	"github.com/kdeps/kartographer/store"
 )
@@ -60,7 +63,14 @@ func BuildCached(dir, cacheDir string) (*Index, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ix, saveSnapshot(file, fp, ix)
+	if ix.partial {
+		return ix, nil
+	}
+	if err := saveSnapshot(file, fp, ix); err != nil {
+		// The index is good; only the next build is slower.
+		log.Default().Warn("the index is not saved", "error", err)
+	}
+	return ix, nil
 }
 
 // cacheName is the cache file for a module root.
@@ -70,11 +80,15 @@ func cacheName(root string) string {
 }
 
 // Fingerprint hashes the path, size and modification time of every file under
-// root, so any edit, addition or removal changes it.
+// root, so any edit, addition or removal changes it. A file that goes away
+// during the walk, or that this user may not read, is left out.
 func Fingerprint(root string) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if p != root && unreadable(err) {
+				return nil
+			}
 			return err
 		}
 		if d.IsDir() {
@@ -84,6 +98,9 @@ func Fingerprint(root string) (string, error) {
 			return nil
 		}
 		info, err := d.Info()
+		if unreadable(err) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -94,6 +111,11 @@ func Fingerprint(root string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// unreadable reports whether a file is gone or not allowed to this user.
+func unreadable(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)
 }
 
 // loadSnapshot restores the index from file when it matches fp and root.

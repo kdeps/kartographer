@@ -161,8 +161,8 @@ func Tier3Tools(ix *Index) []mcp.Tool {
 				if err != nil {
 					return "", err
 				}
-				if len(body) > rules.Limits.FetchBytes {
-					body = body[:rules.Limits.FetchBytes]
+				if limit := rules.Limits.FetchBytes; limit > 0 {
+					body = cut(body, limit)
 				}
 				b, err := json.Marshal(map[string]any{"name": sym.Name, "file": sym.File, "line": sym.Line, "body": body})
 				return string(b), err

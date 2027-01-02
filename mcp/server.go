@@ -28,6 +28,9 @@ type Server struct {
 	Name    string
 	Version string
 	Tools   []Tool
+	// AllowedOrigins are the web origins, such as "https://app.example.com", whose
+	// pages may use the server over HTTP. Pages on this computer always may.
+	AllowedOrigins []string
 	// mu serialises requests in HTTP mode, where clients share the server: a
 	// tool may write its notes, and nothing else is locked.
 	mu sync.Mutex
@@ -141,13 +144,24 @@ func (s *Server) call(params json.RawMessage) (any, *rpcError) {
 		if len(args) == 0 {
 			args = json.RawMessage("{}")
 		}
-		text, err := t.Handle(args)
+		text, err := t.run(args)
 		if err != nil {
 			return toolResult(fmt.Sprintf("error: %v", err), true), nil
 		}
 		return toolResult(text, false), nil
 	}
 	return nil, &rpcError{Code: errInvalidParams, Message: "unknown tool " + p.Name}
+}
+
+// run calls the tool's handler. A panic becomes an error of this one call, so a
+// defect in one tool does not stop the server.
+func (t Tool) run(args json.RawMessage) (text string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			text, err = "", fmt.Errorf("%s failed: %v", t.Name, r)
+		}
+	}()
+	return t.Handle(args)
 }
 
 func toolResult(text string, isError bool) map[string]any {

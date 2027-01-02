@@ -17,6 +17,9 @@ import (
 // errNotGo is returned for files that are not Go source.
 var errNotGo = errors.New("imports_exports supports Go files only")
 
+// errOutside is returned for a path that leaves the module.
+var errOutside = errors.New("the file must be a path inside the module")
+
 // Reference is a use of a symbol that is not a direct call: the function is
 // passed, stored, or captured as a value.
 type Reference struct {
@@ -88,6 +91,9 @@ func (ix *Index) References(symbol string, limit int) ([]Reference, error) {
 func (ix *Index) ImportsExports(file string) (imports, exports []string, err error) {
 	if filepath.Ext(file) != ".go" {
 		return nil, nil, errNotGo
+	}
+	if !filepath.IsLocal(filepath.FromSlash(file)) {
+		return nil, nil, errOutside
 	}
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, filepath.Join(ix.Root, file), nil, parser.ParseComments)
