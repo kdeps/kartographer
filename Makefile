@@ -14,7 +14,7 @@ test:
 # Run the packages that have goroutines, or that serve other processes, with the
 # race detector. The others have none, and are slow with it.
 race:
-	$(GO) test -race ./graph/... ./knowledge ./lsp ./mcp ./notes ./search ./store
+	$(GO) test -race ./cmd/kartographer-mcp ./graph/... ./knowledge ./lsp ./mcp ./notes ./search ./store
 
 # Run the tests and check the coverage.
 cover:

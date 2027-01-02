@@ -58,7 +58,7 @@ A line such as `missing: c: none of [clangd] is installed` only says that files 
   "mcpServers": {
     "kartographer": {
       "command": "kartographer-mcp",
-      "args": ["-rules", "/path/to/rules.yaml", "-dir", "/path/to/project"]
+      "args": ["-rules", "/path/to/rules.yaml", "-dir", "/path/to/project", "-refresh", "5s"]
     }
   }
 }
@@ -70,6 +70,8 @@ Or start it yourself:
 kartographer-mcp -rules rules.yaml -dir /path/to/project                 # stdio
 kartographer-mcp -rules rules.yaml -dir /path/to/project -listen :8080   # HTTP instead of stdio
 ```
+
+With `-refresh 5s`, the server looks for changed files each 5 seconds and indexes the project again when there are. Until the new index is ready, or while the code does not build, the answers come from the old one. To index a large Go project takes time and memory (see [Speed and memory](#speed-and-memory)), so leave `-refresh` out there. Without `-refresh`, the answers stay those of the moment the server started.
 
 The tools are:
 
@@ -142,6 +144,15 @@ kdeps ships a tuned one at [`assets/codegraph/rules.yaml`](https://github.com/kd
 ## Index cache
 
 `BuildCached` saves the index under `os.UserCacheDir()/kartographer/index`. It is reused until a file's path, size or modification time changes. `-no-cache` rebuilds it. When the index cannot be saved, the command still works and prints a warning.
+
+## Speed and memory
+
+To index Go code, kartographer also analyses the source of every dependency. That finds calls that go through a library, and it is the main cost. Measured on a computer with 4 cores:
+
+| Project | Symbols | First index | Memory | Query after that |
+|---|---|---|---|---|
+| kartographer | about 1,100 | 6 s | 1.3 GB | under 1 s |
+| kdeps | 36,905 | 145 s | 11 GB | 0.2 s |
 
 ## Language support
 

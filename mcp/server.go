@@ -31,8 +31,8 @@ type Server struct {
 	// AllowedOrigins are the web origins, such as "https://app.example.com", whose
 	// pages may use the server over HTTP. Pages on this computer always may.
 	AllowedOrigins []string
-	// mu serialises requests in HTTP mode, where clients share the server: a
-	// tool may write its notes, and nothing else is locked.
+	// mu serialises requests, and SetTools with them: HTTP clients share the
+	// server, and the tools are not safe for use at the same time.
 	mu sync.Mutex
 }
 
@@ -71,7 +71,9 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 		if len(line) == 0 {
 			continue
 		}
+		s.mu.Lock()
 		resp, reply := s.handle(line)
+		s.mu.Unlock()
 		if !reply {
 			continue
 		}
@@ -80,6 +82,13 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 		}
 	}
 	return sc.Err()
+}
+
+// SetTools replaces the tools between two requests, while the server runs.
+func (s *Server) SetTools(tools []Tool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Tools = tools
 }
 
 // handle returns the response for one line, and false for a notification.
